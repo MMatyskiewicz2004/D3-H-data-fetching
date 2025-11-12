@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useEffect, useRef } from "react";
 import BookCard from "./components/BookCard";
+import BookDetailsView from "./components/BookDetailsView";
 import booksData from "../data/books.json";
 import "./App.css";
 
@@ -10,6 +11,9 @@ function App() {
   const [isEditMode, setIsEditMode] = useState(false);
   const [filterPublisher, setFilterPublisher] = useState('');
   const [currentView, setCurrentView] = useState('books'); // 'books' or 'loans'
+  const [viewingBookId, setViewingBookId] = useState(null);
+  const [similarBooks, setSimilarBooks] = useState([]);
+  const [loadingSimilar, setLoadingSimilar] = useState(false);
   const [loans, setLoans] = useState(() => {
     // Initialize loans from localStorage synchronously
     try {
@@ -101,6 +105,11 @@ function App() {
       };
     });
   }, [loans, bookList]);
+
+  const viewingBook = useMemo(() => {
+    if (!viewingBookId) return null;
+    return bookList.find(book => book.id === viewingBookId) || null;
+  }, [bookList, viewingBookId]);
 
   const handleToggleSelect = (id) => {
     setBookList((prev) => 
@@ -262,6 +271,90 @@ function App() {
     return loans.some(loan => loan.bookId === bookId);
   };
 
+  const handleViewDetails = (bookId) => {
+    setViewingBookId(bookId);
+  };
+
+  const handleDismissDetails = () => {
+    setViewingBookId(null);
+  };
+
+  useEffect(() => {
+    if (!viewingBook) {
+      setSimilarBooks([]);
+      setLoadingSimilar(false);
+      return;
+    }
+
+    const controller = new AbortController();
+
+    const fetchSimilarBooks = async () => {
+      const queryCandidates = [
+        viewingBook.author,
+        viewingBook.publisher,
+        viewingBook.title,
+        viewingBook.subtitle
+      ]
+        .filter(Boolean)
+        .map((value) => value.trim())
+        .filter((value, index, self) => value && self.indexOf(value) === index);
+
+      if (queryCandidates.length === 0) {
+        setSimilarBooks([]);
+        setLoadingSimilar(false);
+        return;
+      }
+
+      setLoadingSimilar(true);
+      setSimilarBooks([]);
+
+      for (const query of queryCandidates) {
+        try {
+          const response = await fetch(
+            `https://api.itbook.store/1.0/search/${encodeURIComponent(query)}`,
+            { signal: controller.signal }
+          );
+
+          if (!response.ok) {
+            throw new Error(`Request failed with status ${response.status}`);
+          }
+
+          const data = await response.json();
+          const results = Array.isArray(data?.books) ? data.books : [];
+
+          const filtered = results.filter((item) => {
+            if (viewingBook.isbn13 && item.isbn13) {
+              return item.isbn13 !== viewingBook.isbn13;
+            }
+            return item.title !== viewingBook.title;
+          });
+
+          if (filtered.length > 0) {
+            if (!controller.signal.aborted) {
+              setSimilarBooks(filtered.slice(0, 6));
+            }
+            break;
+          }
+        } catch (error) {
+          if (error.name !== "AbortError") {
+            console.error("Error fetching similar books:", error);
+          }
+          if (!controller.signal.aborted) {
+            setSimilarBooks([]);
+          }
+        }
+      }
+
+      if (!controller.signal.aborted) {
+        setLoadingSimilar(false);
+      }
+    };
+
+    fetchSimilarBooks();
+
+    return () => controller.abort();
+  }, [viewingBook]);
+
   return (
     <div className="app">
       {/* Header */}
@@ -309,21 +402,31 @@ function App() {
 
         {/* Right Column */}
         {currentView === 'books' ? (
-          <div className="cards-grid">
-            {filteredBooks.map((book) => (
-              <BookCard
-                key={book.id}
-                id={book.id}
-                image={book.image}
-                title={book.title}
-                price={book.price}
-                url={book.url}
-                selected={book.selected}
-                onToggleSelect={handleToggleSelect}
-                isOnLoan={isBookOnLoan(book.id)}
-              />
-            ))}
-          </div>
+          viewingBook ? (
+            <BookDetailsView
+              book={viewingBook}
+              onBack={handleDismissDetails}
+              loadingSimilar={loadingSimilar}
+              similarBooks={similarBooks}
+            />
+          ) : (
+            <div className="cards-grid">
+              {filteredBooks.map((book) => (
+                <BookCard
+                  key={book.id}
+                  id={book.id}
+                  image={book.image}
+                  title={book.title}
+                  price={book.price}
+                  url={book.url}
+                  selected={book.selected}
+                  onToggleSelect={handleToggleSelect}
+                  isOnLoan={isBookOnLoan(book.id)}
+                  onViewDetails={handleViewDetails}
+                />
+              ))}
+            </div>
+          )
         ) : (
           <div className="loan-management">
             <h2>Loan Management</h2>

@@ -1,11 +1,16 @@
 import React from "react";
 
-const BookCard = ({ id, image, title, price, url, selected, onToggleSelect, isOnLoan }) => {
+const BookCard = ({ id, image, title, price, url, selected, onToggleSelect, isOnLoan, onViewDetails }) => {
   const handleCardClick = (e) => {
-    // Avoid toggling when clicking on actionable children like links
+    // Avoid toggling when clicking on actionable children like links or buttons
     const tag = e.target.tagName.toLowerCase();
-    if (tag === "a") return;
+    if (tag === "a" || tag === "button") return;
     onToggleSelect?.(id);
+  };
+
+  const handleViewDetails = (e) => {
+    e.stopPropagation();
+    onViewDetails?.(id);
   };
 
   return (
@@ -17,6 +22,9 @@ const BookCard = ({ id, image, title, price, url, selected, onToggleSelect, isOn
       <a href={url} target="_blank" rel="noopener noreferrer">
         Learn more
       </a>
+      <button type="button" className="view-details-btn" onClick={handleViewDetails}>
+        View Details
+      </button>
     </div>
   );
 };
